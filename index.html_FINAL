@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HEX-TRACKER Mission Control</title>
+<style>
+  :root {
+    --bg: #0b1020; --panel: #121a30; --line: #24304f; --text: #e6ecff; --dim: #8b97b8;
+    --cyan: #4fd1ff; --orange: #ffb340; --green: #4be08a; --red: #ff5d6c; --yellow: #ffd84d; --blue: #6c8cff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 18px; letter-spacing: 2px; }
+  header h1 span { color: var(--cyan); }
+  .chip { padding: 3px 10px; border-radius: 99px; font-weight: 700; font-size: 12px; letter-spacing: 1px; background: #2a3354; }
+  .chip.CAL { background: var(--blue); color: #fff; }
+  .chip.SEARCH { background: var(--yellow); color: #222; }
+  .chip.LOCK { background: var(--green); color: #062; }
+  .chip.LOST { background: var(--red); color: #fff; }
+  .spacer { flex: 1; }
+  button { background: #1d2746; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--cyan); }
+  button.primary { background: var(--cyan); color: #04202b; border: none; font-weight: 700; }
+  button.go { background: var(--green); color: #062; border: none; font-weight: 700; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; padding: 14px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+  .card h2 { margin: 0 0 8px; font-size: 12px; letter-spacing: 1.5px; color: var(--dim); text-transform: uppercase; }
+  canvas { width: 100%; display: block; border-radius: 10px; background: #070b17; }
+  .side { display: flex; flex-direction: column; gap: 14px; }
+  .eta { font-size: 46px; font-weight: 800; color: var(--orange); font-variant-numeric: tabular-nums; line-height: 1; }
+  .eta small { font-size: 14px; color: var(--dim); font-weight: 400; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin-top: 10px; }
+  .stats div { display: flex; justify-content: space-between; border-bottom: 1px dashed var(--line); padding: 2px 0; }
+  .stats b { font-variant-numeric: tabular-nums; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  #events { height: 130px; overflow-y: auto; font-size: 12px; font-family: ui-monospace, Menlo, monospace; color: var(--dim); }
+  #events .ev-dir { color: var(--cyan); } #events .ev-spd { color: var(--yellow); } #events .ev-sys { color: var(--green); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 3px 4px; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  label { color: var(--dim); font-size: 12px; }
+  input[type=number] { width: 70px; background: #0b1020; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px; }
+  textarea { width: 100%; height: 170px; background: #0b1020; color: var(--text); border: 1px solid var(--line); border-radius: 6px; font: 13px/1.15 ui-monospace, Menlo, monospace; padding: 6px; }
+  details summary { cursor: pointer; color: var(--dim); }
+  #banner { display: none; margin: 0 14px; padding: 10px 14px; border-radius: 10px; background: var(--green); color: #062; font-weight: 700; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--dim); margin-top: 8px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>HEX-<span>TRACKER</span> · MISSION CONTROL</h1>
+  <span id="state" class="chip">OFFLINE</span>
+  <span id="source" class="chip">no telescope</span>
+  <div class="spacer"></div>
+  <button class="primary" id="btnConnect">Connect telescope</button>
+  <button id="btnSim">Simulate</button>
+  <button id="btnScan" title="Redo the reference scan of the empty maze">Re-scan maze</button>
+  <button id="btnMute">Mute</button>
+</header>
+<div id="banner"></div>
+<main>
+  <section class="card">
+    <h2>Sky map (top-down view of the maze)</h2>
+    <canvas id="map" width="900" height="700" style="cursor:crosshair" title="Click to point the telescope here"></canvas>
+    <div class="legend">
+      <span><i style="background:var(--orange)"></i>Planet (Hexbug)</span>
+      <span><i style="background:transparent;border:2px solid var(--orange)"></i>Predicted position in 1 s</span>
+      <span><i style="background:var(--cyan)"></i>Path traveled</span>
+      <span><i style="background:#56607e"></i>Reference scan</span>
+      <span><i style="background:var(--green)"></i>Exit</span>
+      <span>Cell shade = distance to exit</span>
+      <span>Click the map to point the telescope at the bug</span>
+    </div>
+  </section>
+  <aside class="side">
+    <section class="card">
+      <h2>Estimated time to escape</h2>
+      <div class="eta" id="eta">--:--</div>
+      <div class="row" style="margin-top:6px"><small style="color:var(--dim)" id="etaNote">Start a run to begin predicting.</small></div>
+      <div class="stats">
+        <div><span>Run time</span><b id="sElapsed">0:00</b></div>
+        <div><span>Speed</span><b id="sSpeed">–</b></div>
+        <div><span>Heading</span><b id="sHeading">–</b></div>
+        <div><span>Cell</span><b id="sCell">–</b></div>
+        <div><span>Path to exit</span><b id="sPath">–</b></div>
+        <div><span>Raw ETA</span><b id="sRaw">–</b></div>
+        <div><span>Angle</span><b id="sAngle">–</b></div>
+        <div><span>Distance</span><b id="sDist">–</b></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="go" id="btnRun">Start run</button>
+        <button id="btnEscaped">Mark escaped</button>
+        <button id="btnStop">Abort run</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Prediction model</h2>
+      <div style="font-size:13px;color:var(--dim)">
+        ETA = <b style="color:var(--text)">k</b> × (shortest path to exit ÷ recent speed).
+        The wander factor <b style="color:var(--text)">k</b> corrects for the Hexbug not taking the shortest path.
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label>Wander factor k <input type="number" id="kInput" step="0.1" min="0.1" value="1.0"></label>
+        <button id="btnFit">Fit k from runs</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Mission log: speed &amp; direction changes</h2>
+      <div id="events"></div>
+    </section>
+    <section class="card">
+      <h2>Runs</h2>
+      <table>
+        <thead><tr><th>#</th><th>Escape</th><th>Pred @10s</th><th>Avg error</th><th>k used</th><th>Best k</th></tr></thead>
+        <tbody id="runRows"></tbody>
+      </table>
+      <div class="row" style="margin-top:8px">
+        <button id="btnCSV">Export CSV</button>
+        <button id="btnClearRuns">Clear runs</button>
+      </div>
+    </section>
+    <section class="card">
+      <details>
+        <summary>Maze setup</summary>
+        <p style="font-size:12px;color:var(--dim)">Draw your maze. Every <code>+</code> is a corner, <code>--</code> a wall across, <code>|</code> a wall up-and-down. Leave a gap in the outside wall for the exit. The top of the drawing is the side <b>farthest</b> from the telescope.</p>
+        <textarea id="mazeText" spellcheck="false"></textarea>
+        <div class="row" style="margin-top:6px">
+          <label>Cell size (cm) <input type="number" id="cellCm" value="15"></label>
+          <label>Gap to maze (cm) <input type="number" id="gapCm" value="21.5" step="0.5"></label>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <label>Left/right offset (cm) <input type="number" id="offCm" value="0" step="0.5"></label>
+          <label><input type="checkbox" id="mirror"> Mirror servo direction</label>
+        </div>
+        <div class="row" style="margin-top:8px"><button id="btnApply">Apply maze</button></div>
+      </details>
+    </section>
+  </aside>
+</main>
+
+<script>
+"use strict";
+// ======================================================================
+//  HEX-TRACKER Mission Control
+//  Reads the telescope over USB (Web Serial, Chrome/Edge), maps the
+//  Hexbug's position in the maze, detects speed/direction changes,
+//  predicts its next position, and estimates time until it escapes.
+// ======================================================================
+
+const DEFAULT_MAZE = [
+  "+--+--+--+  +",
+  "|     |     |",
+  "+  +--+  +--+",
+  "|  |        |",
+  "+  +  +--+  +",
+  "|     |     |",
+  "+--+  +  +  +",
+  "|        |  |",
+  "+--+--+--+--+",
+].join("\n");
+
+const TARGET_RADIUS_CM = 1.5;  // sensor sees the FRONT of the paper tube
+const $ = id => document.getElementById(id);
+
+// ---------------- persistent settings (light, per-browser) ----------------
+function load(key, fallback) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; } }
+function save(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch {} }
+
+const settings = load("hex.settings", { maze: DEFAULT_MAZE, cell: 15, gap: 21.5, off: 0, mirror: false, k: 1.0 });
+$("mazeText").value = settings.maze; $("cellCm").value = settings.cell; $("gapCm").value = settings.gap;
+$("offCm").value = settings.off; $("mirror").checked = settings.mirror; $("kInput").value = settings.k;
+
+// ---------------- maze model ----------------
+let maze;
+function parseMaze(text) {
+  const lines = text.replace(/\r/g, "").split("\n").filter(l => l.trim().length);
+  const R = Math.floor((lines.length - 1) / 2);
+  const C = Math.floor((Math.max(...lines.map(l => l.length)) - 1) / 3);
+  if (R < 1 || C < 1) throw new Error("Maze drawing too small");
+  const ch = (r, i) => (lines[r] || "")[i] || " ";
+  const h = [], v = [];                        // h[r][c]: wall on TOP of row r (r = R is bottom edge)
+  for (let r = 0; r <= R; r++) { h.push([]); for (let c = 0; c < C; c++) h[r].push(ch(2 * r, 3 * c + 1) === "-" || ch(2 * r, 3 * c + 2) === "-"); }
+  for (let r = 0; r < R; r++) { v.push([]); for (let c = 0; c <= C; c++) v[r].push(ch(2 * r + 1, 3 * c) === "|"); }
+  const s = +settings.cell, x0 = -C * s / 2 + +settings.off, y0 = +settings.gap;
+  const m = { R, C, h, v, s, x0, y0, w: C * s, ht: R * s };
+  // exits = cells touching a gap in the outside wall
+  m.exits = [];
+  for (let c = 0; c < C; c++) { if (!h[0][c]) m.exits.push([0, c, "N"]); if (!h[R][c]) m.exits.push([R - 1, c, "S"]); }
+  for (let r = 0; r < R; r++) { if (!v[r][0]) m.exits.push([r, 0, "W"]); if (!v[r][C]) m.exits.push([r, C - 1, "E"]); }
+  // breadth-first search: number of cells from every cell to the exit
+  m.dist = Array.from({ length: R }, () => Array(C).fill(Infinity));
+  const q = [];
+  for (const [r, c] of m.exits) { if (m.dist[r][c] !== 0) { m.dist[r][c] = 0; q.push([r, c]); } }
+  while (q.length) {
+    const [r, c] = q.shift(), d = m.dist[r][c] + 1;
+    const nb = [];
+    if (r > 0 && !h[r][c]) nb.push([r - 1, c]);
+    if (r < R - 1 && !h[r + 1][c]) nb.push([r + 1, c]);
+    if (c > 0 && !v[r][c]) nb.push([r, c - 1]);
+    if (c < C - 1 && !v[r][c + 1]) nb.push([r, c + 1]);
+    for (const [rr, cc] of nb) if (m.dist[rr][cc] > d) { m.dist[rr][cc] = d; q.push([rr, cc]); }
+  }
+  m.maxDist = Math.max(...m.dist.flat().filter(Number.isFinite), 1);
+  return m;
+}
+// world (cm, telescope at 0,0, +y = away from telescope) <-> cell
+function cellAt(x, y) {
+  const c = Math.floor((x - maze.x0) / maze.s), rFromBottom = Math.floor((y - maze.y0) / maze.s);
+  const r = maze.R - 1 - rFromBottom;
+  if (r < 0 || r >= maze.R || c < 0 || c >= maze.C) return null;
+  return [r, c];
+}
+function insideMaze(x, y, margin = 0) {
+  return x > maze.x0 - margin && x < maze.x0 + maze.w + margin && y > maze.y0 - margin && y < maze.y0 + maze.ht + margin;
+}
+function cellName(rc) { return rc ? String.fromCharCode(65 + rc[0]) + (rc[1] + 1) : "outside"; }
+
+function applyMaze() {
+  settings.maze = $("mazeText").value; settings.cell = +$("cellCm").value; settings.gap = +$("gapCm").value;
+  settings.off = +$("offCm").value; settings.mirror = $("mirror").checked;
+  try { maze = parseMaze(settings.maze); save("hex.settings", settings); logEvent(`Maze loaded: ${maze.R}×${maze.C} cells, ${maze.exits.length} exit(s).`, "sys"); }
+  catch (e) { alert("Could not read maze: " + e.message); }
+}
+
+// ---------------- live state ----------------
+const live = {
+  state: "OFFLINE", reference: {}, beam: 90, hits: [], fixes: [], raw: null,
+  speed: 0, heading: null, lastHeading: null, lastEventT: 0, lastSpeedCheck: 0, prevWindowSpeed: null,
+  pred: null, eta: null, etaRaw: null, path: null, cell: null, outsideCount: 0,
+};
+let run = null;                                 // { start, samples: [] }
+let runs = load("hex.runs", []);
+const now = () => performance.now() / 1000;
+
+function addFix(servoAngle, cm) {
+  const a = (settings.mirror ? 180 - servoAngle : servoAngle) * Math.PI / 180;
+  const d = cm + TARGET_RADIUS_CM;
+  const rx = d * Math.cos(a), ry = d * Math.sin(a), t = now();
+  live.raw = { angle: servoAngle, cm };
+  // light smoothing of the noisy sensor fixes
+  const last = live.fixes[live.fixes.length - 1];
+  const alpha = 0.6;
+  const p = last && t - last.t < 2 ? { t, x: last.x + alpha * (rx - last.x), y: last.y + alpha * (ry - last.y) } : { t, x: rx, y: ry };
+  live.fixes.push(p);
+  while (live.fixes.length && t - live.fixes[0].t > 60) live.fixes.shift();
+  analyze(p);
+}
+
+function fixAgo(sec) {             // most recent fix that is at least `sec` old
+  const t = now();
+  for (let i = live.fixes.length - 1; i >= 0; i--) if (t - live.fixes[i].t >= sec) return live.fixes[i];
+  return null;
+}
+function pathSpeed(windowSec) {    // distance actually traveled / time (cm/s)
+  const f = live.fixes, t1 = f[f.length - 1].t;
+  let dist = 0, t0 = t1;
+  for (let i = f.length - 1; i > 0 && t1 - f[i - 1].t <= windowSec; i--) {
+    const seg = Math.hypot(f[i].x - f[i - 1].x, f[i].y - f[i - 1].y);
+    if (seg > 0.8) dist += seg;    // ignore sensor jitter
+    t0 = f[i - 1].t;
+  }
+  return t1 - t0 >= 1 ? dist / (t1 - t0) : null;
+}
+
+function analyze(p) {
+  // --- speed and heading ---
+  const sp = pathSpeed(8);
+  if (sp !== null) live.speed = sp;
+  const back = fixAgo(1.5);
+  if (back) {
+    const dt = p.t - back.t, vx = (p.x - back.x) / dt, vy = (p.y - back.y) / dt;
+    const v = Math.hypot(vx, vy);
+    live.pred = { x: p.x + vx * 1.0, y: p.y + vy * 1.0 };           // where it will be in 1 s
+    if (v > 2) {
+      live.heading = Math.atan2(vy, vx) * 180 / Math.PI;
+      // --- direction change detection ---
+      if (live.lastHeading !== null && p.t - live.lastEventT > 1.2) {
+        let turn = live.heading - live.lastHeading;
+        turn = ((turn + 540) % 360) - 180;
+        if (Math.abs(turn) > 50) {
+          logEvent(`Direction change: turned ${Math.abs(turn).toFixed(0)}° ${turn > 0 ? "left" : "right"} in ${cellName(cellAt(p.x, p.y))}`, "dir");
+          live.lastEventT = p.t;
+        }
+      }
+      live.lastHeading = live.heading;
+    }
+  }
+  // --- speed change detection (compare consecutive 3 s windows) ---
+  if (p.t - live.lastSpeedCheck > 3) {
+    const s3 = pathSpeed(3);
+    if (s3 !== null && live.prevWindowSpeed !== null && live.prevWindowSpeed > 1) {
+      const ch = (s3 - live.prevWindowSpeed) / live.prevWindowSpeed;
+      if (Math.abs(ch) > 0.5) logEvent(`Speed change: ${live.prevWindowSpeed.toFixed(1)} → ${s3.toFixed(1)} cm/s (${ch > 0 ? "+" : ""}${(ch * 100).toFixed(0)}%)`, "spd");
+    }
+    if (s3 !== null) live.prevWindowSpeed = s3;
+    live.lastSpeedCheck = p.t;
+  }
+  // --- escape-time model ---
+  live.cell = cellAt(p.x, p.y);
+  live.path = live.cell ? (maze.dist[live.cell[0]][live.cell[1]] + 0.5) * maze.s : null;
+  live.etaRaw = live.path !== null && Number.isFinite(live.path) && live.speed > 0.5 ? live.path / live.speed : null;
+  const k = +$("kInput").value || 1;
+  live.eta = live.etaRaw !== null ? k * live.etaRaw : null;
+
+  if (run) {
+    const el = p.t - run.start;
+    run.samples.push({ t: +el.toFixed(2), x: +p.x.toFixed(1), y: +p.y.toFixed(1), cell: cellName(live.cell),
+      path: live.path === null ? "" : +live.path.toFixed(1), speed: +live.speed.toFixed(2),
+      etaRaw: live.etaRaw === null ? "" : +live.etaRaw.toFixed(2), eta: live.eta === null ? "" : +live.eta.toFixed(2) });
+    // escape = two fixes in a row clearly outside the maze
+    live.outsideCount = insideMaze(p.x, p.y, 3) ? 0 : live.outsideCount + 1;
+    if (live.outsideCount >= 2) finishRun(el);
+  }
+}
+
+// ---------------- runs & model fitting ----------------
+function startRun() {
+  if (!maze) return;
+  run = { start: now(), samples: [], k: +$("kInput").value || 1 };
+  live.fixes = []; live.outsideCount = 0; live.lastHeading = null; live.prevWindowSpeed = null;
+  $("banner").style.display = "none";
+  logEvent(`Run ${runs.length + 1} started.`, "sys");
+}
+function finishRun(escapeT) {
+  if (!run) return;
+  const r = run; run = null;
+  for (const s of r.samples) s.actual = +(escapeT - s.t).toFixed(2);
+  const good = r.samples.filter(s => s.eta !== "" && s.actual > 0);
+  const err = good.length ? good.reduce((a, s) => a + Math.abs(s.eta - s.actual), 0) / good.length : null;
+  const at10 = good.find(s => s.t >= 10);
+  const ratios = r.samples.filter(s => s.etaRaw !== "" && s.etaRaw > 0 && s.actual > 2).map(s => s.actual / s.etaRaw).sort((a, b) => a - b);
+  const bestK = ratios.length ? ratios[Math.floor(ratios.length / 2)] : null;
+  runs.push({ n: runs.length + 1, escape: +escapeT.toFixed(1), predAt10: at10 ? +(at10.t + at10.eta).toFixed(1) : null,
+    err: err === null ? null : +err.toFixed(1), k: r.k, bestK: bestK === null ? null : +bestK.toFixed(2), samples: r.samples });
+  save("hex.runs", runs);
+  renderRuns();
+  sendCmd("e");                                 // victory fanfare on the telescope
+  const b = $("banner");
+  b.textContent = `🛸 ESCAPED! Run ${runs.length}: ${fmt(escapeT)}` + (at10 ? ` · predicted ${fmt(at10.t + at10.eta)} at the 10-second mark` : "");
+  b.style.display = "block";
+  logEvent(`Run ${runs.length} escaped in ${fmt(escapeT)}.`, "sys");
+}
+function fitK() {
+  const ks = runs.map(r => r.bestK).filter(k => k);
+  if (!ks.length) { alert("Finish at least one run first."); return; }
+  const k = ks.reduce((a, b) => a + b, 0) / ks.length;
+  $("kInput").value = k.toFixed(2); settings.k = +k.toFixed(2); save("hex.settings", settings);
+  logEvent(`Model updated: k = ${k.toFixed(2)} (average of ${ks.length} run${ks.length > 1 ? "s" : ""}).`, "sys");
+}
+function renderRuns() {
+  $("runRows").innerHTML = runs.map(r => `<tr><td>${r.n}</td><td>${fmt(r.escape)}</td><td>${r.predAt10 ? fmt(r.predAt10) : "–"}</td><td>${r.err !== null ? r.err + " s" : "–"}</td><td>${r.k}</td><td>${r.bestK ?? "–"}</td></tr>`).join("");
+}
+function exportCSV() {
+  const head = "run,t_s,x_cm,y_cm,cell,path_to_exit_cm,speed_cm_s,eta_raw_s,eta_pred_s,actual_remaining_s,k_used";
+  const rows = runs.flatMap(r => r.samples.map(s => [r.n, s.t, s.x, s.y, s.cell, s.path, s.speed, s.etaRaw, s.eta, s.actual, r.k].join(",")));
+  const blob = new Blob([head + "\n" + rows.join("\n")], { type: "text/csv" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "hextracker_runs.csv"; a.click();
+}
+
+// ---------------- serial link ----------------
+let port = null, writer = null, sim = null, view = null, aimMark = null;
+async function connect() {
+  if (!("serial" in navigator)) { alert("This browser can't talk to USB devices. Open this page in Chrome or Edge."); return; }
+  stopSim();
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+  } catch (e) { return; }
+  $("source").textContent = "telescope connected"; $("source").className = "chip LOCK";
+  logEvent("Telescope connected. Keep the bug OUT of the maze for the reference scan.", "sys");
+  const enc = new TextEncoderStream(); enc.readable.pipeTo(port.writable); writer = enc.writable.getWriter();
+  const dec = new TextDecoderStream(); port.readable.pipeTo(dec.writable);
+  const reader = dec.readable.getReader();
+  let buf = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += value;
+      const lines = buf.split(/\r?\n/); buf = lines.pop();
+      lines.forEach(handleLine);
+    }
+  } catch (e) { logEvent("Telescope disconnected.", "sys"); }
+  $("source").textContent = "no telescope"; $("source").className = "chip";
+}
+function sendCmd(c) {
+  if (writer) writer.write(c).catch(() => {});
+  else if (sim) sim.command(c);
+}
+function handleLine(line) {
+  const p = line.trim().split(",");
+  switch (p[0]) {
+    case "B": live.reference[+p[1]] = +p[2]; break;
+    case "P": live.beam = +p[1]; if (p[3] === "1") live.hits.push({ a: +p[1], d: +p[2], t: now() }); break;
+    case "T": addFix(+p[2], +p[3]); break;
+    case "S": setState(p[1]); break;
+    default: if (line.trim()) logEvent(line.trim(), "sys");
+  }
+}
+function setState(s) {
+  if (s === "CAL") live.reference = {};
+  live.state = s; $("state").textContent = { CAL: "SCANNING MAZE", SEARCH: "SEARCHING", LOCK: "LOCKED ON", LOST: "TARGET LOST", AIM: "AIMING AT CLICK", IGNORED: "IGNORING CLUTTER" }[s] || s;
+  $("state").className = "chip " + s;
+  if (s === "LOCK") logEvent("Target acquired.", "sys");
+  if (s === "LOST") logEvent("Target lost, searching…", "sys");
+  if (s === "IGNORED") logEvent("Ignored a motionless echo (learned as background).", "sys");
+}
+
+// ---------------- simulator (fake telescope + fake Hexbug) ----------------
+// Behaves like the Arduino sketch so the site can be tested without hardware.
+function startSim() {
+  if (port) return;
+  stopSim();
+  let best = [0, 0];
+  for (let r = 0; r < maze.R; r++) for (let c = 0; c < maze.C; c++) if (Number.isFinite(maze.dist[r][c]) && maze.dist[r][c] >= maze.dist[best[0]][best[1]]) best = [r, c];
+  const cx = maze.x0 + (best[1] + 0.5) * maze.s, cy = maze.y0 + (maze.R - best[0] - 0.5) * maze.s;
+  const bug = { x: cx, y: cy, h: Math.random() * Math.PI * 2, v: 6 + Math.random() * 3 };
+  let mode = "CAL", ang = 0, dir = 1, lock = 90, win = 1, passHits = [], miss = 0, winPos = null;
+  const emit = l => handleLine(l);
+  const room = a => { const r = a * Math.PI / 180, cs = Math.cos(r), sn = Math.sin(r); let t = 999;
+    if (sn > 0.01) t = Math.min(t, 160 / sn); if (cs > 0.01) t = Math.min(t, 100 / cs); if (cs < -0.01) t = Math.min(t, -100 / cs); return Math.round(t); };
+  const bugPolar = () => { let a = Math.atan2(bug.y, bug.x) * 180 / Math.PI; if (settings.mirror) a = 180 - a; return { a, d: Math.hypot(bug.x, bug.y) - TARGET_RADIUS_CM }; };
+  const wallBetween = (a, b) => {             // true if a wall blocks moving from cell a to cell b
+    if (!a || !b) return !!(a || b);           // only used for inside-to-inside moves
+    if (a[0] === b[0] && a[1] === b[1]) return false;
+    if (a[0] !== b[0] && a[1] !== b[1]) return true;
+    if (a[0] === b[0]) return maze.v[a[0]][Math.max(a[1], b[1])];
+    return maze.h[Math.max(a[0], b[0])][a[1]];
+  };
+  const leavesThroughGap = (from, x, y) => {  // stepping outside: allowed only through an exit gap
+    const [r, c] = from;
+    if (y > maze.y0 + maze.ht) return !maze.h[0][c] && r === 0;
+    if (y < maze.y0) return !maze.h[maze.R][c] && r === maze.R - 1;
+    if (x < maze.x0) return !maze.v[r][0] && c === 0;
+    if (x > maze.x0 + maze.w) return !maze.v[r][maze.C] && c === maze.C - 1;
+    return false;
+  };
+  const step = dt => {                       // Hexbug physics: wander, bounce off walls
+    bug.h += (Math.random() - 0.5) * 1.6 * dt;
+    const nx = bug.x + Math.cos(bug.h) * bug.v * dt, ny = bug.y + Math.sin(bug.h) * bug.v * dt;
+    const a = cellAt(bug.x, bug.y), b = cellAt(nx, ny);
+    let blocked = false;
+    if (a && !b) blocked = !leavesThroughGap(a, nx, ny);
+    else if (a && b) blocked = wallBetween(a, b);
+    if (blocked) bug.h += Math.PI + (Math.random() - 0.5) * 2;
+    else { bug.x = nx; bug.y = ny; }
+  };
+  const ping = a => { const b = bugPolar(); const visible = b.d < 150 && Math.abs(b.a - a) < 6;
+    return visible ? { d: Math.round(b.d + (Math.random() - 0.5) * 3), hit: 1 } : { d: live.reference[a] ?? room(a), hit: 0 }; };
+  emit("S,CAL");
+  const timer = setInterval(() => {
+    step(0.04);
+    if (mode === "CAL") {
+      emit(`B,${ang},${room(ang)}`); emit(`P,${ang},${room(ang)},0`); ang += 2;
+      if (ang > 180) { ang = 180; dir = -1; mode = "SEARCH"; emit("S,SEARCH"); }
+    } else if (mode === "SEARCH") {
+      ang += dir * 2; if (ang > 180 || ang < 0) { dir = -dir; ang += dir * 4; }
+      const p = ping(ang); emit(`P,${ang},${p.d},${p.hit}`);
+      if (p.hit) { lock = ang; mode = "LOCK"; winPos = null; miss = 0; emit("S,LOCK"); }
+    } else {
+      if (winPos === null) { winPos = lock - win * 12; passHits = []; }
+      if (winPos >= 0 && winPos <= 180) { const p = ping(winPos); emit(`P,${winPos},${p.d},${p.hit}`); if (p.hit) passHits.push([winPos, p.d]); }
+      winPos += win * 2;
+      if ((win > 0 && winPos > lock + 12) || (win < 0 && winPos < lock - 12)) {
+        win = -win; winPos = null;
+        if (passHits.length) { lock = Math.round(passHits.reduce((s, h) => s + h[0], 0) / passHits.length); miss = 0;
+          emit(`T,${Math.round(performance.now())},${lock},${Math.min(...passHits.map(h => h[1]))}`); }
+        else if (++miss >= 4) { emit("S,LOST"); emit("S,SEARCH"); mode = "SEARCH"; ang = lock; }
+      }
+    }
+  }, 40);
+  sim = { timer, command: c => {
+    if (c === "c") { mode = "CAL"; ang = 0; emit("S,CAL"); }
+    else if (c[0] === "g") { lock = Math.max(0, Math.min(180, parseInt(c.slice(1)))); mode = "LOCK"; winPos = null; miss = 0; emit("S,AIM"); }
+  }, bug };
+  $("source").textContent = "SIMULATION"; $("source").className = "chip CAL";
+  logEvent("Simulation running: fake telescope + fake Hexbug.", "sys");
+}
+function stopSim() { if (sim) { clearInterval(sim.timer); sim = null; } }
+
+// ---------------- drawing ----------------
+const cv = $("map"), g = cv.getContext("2d");
+function draw() {
+  requestAnimationFrame(draw);
+  if (!maze) return;
+  const W = cv.width, H = cv.height;
+  g.clearRect(0, 0, W, H);
+  const xmin = Math.min(maze.x0, -25) - 12, xmax = Math.max(maze.x0 + maze.w, 25) + 12;
+  const ymin = -12, ymax = maze.y0 + maze.ht + 18;
+  const sc = Math.min(W / (xmax - xmin), H / (ymax - ymin));
+  const ox = (W - (xmax - xmin) * sc) / 2, oy = (H - (ymax - ymin) * sc) / 2;
+  const X = x => ox + (x - xmin) * sc, Y = y => H - oy - (y - ymin) * sc;
+  view = { xmin, ymin, sc, ox, oy, H };
+  const polar = (aDeg, d) => { const a = (settings.mirror ? 180 - aDeg : aDeg) * Math.PI / 180; return [d * Math.cos(a), d * Math.sin(a)]; };
+
+  // range rings
+  g.strokeStyle = "#16203b"; g.lineWidth = 1; g.font = "11px sans-serif"; g.fillStyle = "#3a4668";
+  for (let r = 25; r <= 150; r += 25) { g.beginPath(); g.arc(X(0), Y(0), r * sc, Math.PI, 2 * Math.PI); g.stroke(); g.fillText(r + " cm", X(r) + 3, Y(0) - 3); }
+
+  // cells shaded by distance to exit (the model's "map")
+  for (let r = 0; r < maze.R; r++) for (let c = 0; c < maze.C; c++) {
+    const d = maze.dist[r][c], f = Number.isFinite(d) ? 1 - d / maze.maxDist : 0;
+    g.fillStyle = `rgba(75,224,138,${0.04 + 0.22 * f})`;
+    const x = maze.x0 + c * maze.s, y = maze.y0 + (maze.R - 1 - r) * maze.s;
+    g.fillRect(X(x), Y(y + maze.s), maze.s * sc, maze.s * sc);
+    g.fillStyle = "rgba(230,236,255,0.25)"; g.font = `${Math.max(10, maze.s * sc / 5)}px sans-serif`;
+    g.fillText(cellName([r, c]), X(x) + 4, Y(y + maze.s) + Math.max(12, maze.s * sc / 4));
+  }
+  if (live.cell) { const [r, c] = live.cell; g.strokeStyle = "rgba(255,179,64,0.7)"; g.lineWidth = 2;
+    g.strokeRect(X(maze.x0 + c * maze.s) + 2, Y(maze.y0 + (maze.R - r) * maze.s) + 2, maze.s * sc - 4, maze.s * sc - 4); }
+
+  // walls
+  g.strokeStyle = "#e6ecff"; g.lineWidth = 4; g.lineCap = "round";
+  for (let r = 0; r <= maze.R; r++) for (let c = 0; c < maze.C; c++) if (maze.h[r][c]) {
+    const y = maze.y0 + (maze.R - r) * maze.s; g.beginPath(); g.moveTo(X(maze.x0 + c * maze.s), Y(y)); g.lineTo(X(maze.x0 + (c + 1) * maze.s), Y(y)); g.stroke(); }
+  for (let r = 0; r < maze.R; r++) for (let c = 0; c <= maze.C; c++) if (maze.v[r][c]) {
+    const x = maze.x0 + c * maze.s; g.beginPath(); g.moveTo(X(x), Y(maze.y0 + (maze.R - r) * maze.s)); g.lineTo(X(x), Y(maze.y0 + (maze.R - r - 1) * maze.s)); g.stroke(); }
+  // exits
+  g.strokeStyle = "#4be08a"; g.lineWidth = 6;
+  for (const [r, c, side] of maze.exits) {
+    const x = maze.x0 + c * maze.s, yb = maze.y0 + (maze.R - 1 - r) * maze.s; g.beginPath();
+    if (side === "N") { g.moveTo(X(x + 3), Y(yb + maze.s)); g.lineTo(X(x + maze.s - 3), Y(yb + maze.s)); }
+    if (side === "S") { g.moveTo(X(x + 3), Y(yb)); g.lineTo(X(x + maze.s - 3), Y(yb)); }
+    if (side === "W") { g.moveTo(X(x), Y(yb + 3)); g.lineTo(X(x), Y(yb + maze.s - 3)); }
+    if (side === "E") { g.moveTo(X(x + maze.s), Y(yb + 3)); g.lineTo(X(x + maze.s), Y(yb + maze.s - 3)); }
+    g.stroke(); g.fillStyle = "#4be08a"; g.font = "bold 12px sans-serif";
+    const lx = side === "W" ? x - 9 : side === "E" ? x + maze.s + 2 : x + maze.s / 2 - 4, ly = side === "N" ? yb + maze.s + 4 : side === "S" ? yb - 8 : yb + maze.s / 2;
+    g.fillText("EXIT", X(lx) - 10, Y(ly));
+  }
+
+  // reference scan points
+  g.fillStyle = "#56607e";
+  for (const a in live.reference) { const d = live.reference[a]; if (d > 300) continue; const [x, y] = polar(+a, d); g.fillRect(X(x) - 1.5, Y(y) - 1.5, 3, 3); }
+
+  // sonar beam
+  const [bx, by] = polar(live.beam, 150);
+  const grad = g.createLinearGradient(X(0), Y(0), X(bx), Y(by));
+  grad.addColorStop(0, "rgba(79,209,255,0.55)"); grad.addColorStop(1, "rgba(79,209,255,0)");
+  g.strokeStyle = grad; g.lineWidth = 3; g.beginPath(); g.moveTo(X(0), Y(0)); g.lineTo(X(bx), Y(by)); g.stroke();
+
+  // recent echo hits
+  const t = now();
+  live.hits = live.hits.filter(h => t - h.t < 1.5);
+  for (const h of live.hits) { const [x, y] = polar(h.a, h.d + TARGET_RADIUS_CM); g.fillStyle = `rgba(255,179,64,${1 - (t - h.t) / 1.5})`; g.beginPath(); g.arc(X(x), Y(y), 3, 0, 7); g.fill(); }
+
+  // trail
+  const f = live.fixes;
+  if (f.length > 1) { g.strokeStyle = "rgba(79,209,255,0.8)"; g.lineWidth = 2; g.beginPath(); g.moveTo(X(f[0].x), Y(f[0].y)); for (const p of f) g.lineTo(X(p.x), Y(p.y)); g.stroke(); }
+
+  // bug + prediction
+  if (f.length) {
+    const p = f[f.length - 1], fresh = t - p.t < 2;
+    if (live.pred && fresh) {
+      g.setLineDash([5, 5]); g.strokeStyle = "rgba(255,179,64,0.8)"; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(X(p.x), Y(p.y)); g.lineTo(X(live.pred.x), Y(live.pred.y)); g.stroke(); g.setLineDash([]);
+      g.beginPath(); g.arc(X(live.pred.x), Y(live.pred.y), 9, 0, 7); g.stroke();
+    }
+    g.shadowColor = "#ffb340"; g.shadowBlur = fresh ? 18 : 0;
+    g.fillStyle = fresh ? "#ffb340" : "#8a6a3a"; g.beginPath(); g.arc(X(p.x), Y(p.y), 8, 0, 7); g.fill(); g.shadowBlur = 0;
+  }
+
+  // aim hint marker
+  if (aimMark && t - aimMark.t < 2.5) {
+    g.strokeStyle = "#4be08a"; g.lineWidth = 2; const ax = X(aimMark.x), ay = Y(aimMark.y);
+    g.beginPath(); g.arc(ax, ay, 12, 0, 7); g.moveTo(ax - 18, ay); g.lineTo(ax + 18, ay); g.moveTo(ax, ay - 18); g.lineTo(ax, ay + 18); g.stroke();
+  }
+
+  // telescope
+  g.save(); g.translate(X(0), Y(0)); g.rotate(-(settings.mirror ? 180 - live.beam : live.beam) * Math.PI / 180);
+  g.fillStyle = "#4fd1ff"; g.fillRect(0, -6, 26, 12); g.restore();
+  g.fillStyle = "#e6ecff"; g.beginPath(); g.arc(X(0), Y(0), 9, 0, 7); g.fill();
+  g.fillStyle = "#8b97b8"; g.font = "12px sans-serif"; g.fillText("TELESCOPE", X(0) - 32, Y(0) + 24 > H ? H - 4 : Y(0) + 24);
+
+  updatePanel();
+}
+
+function fmt(s) { if (s === null || !Number.isFinite(s)) return "--:--"; s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+function updatePanel() {
+  const t = now();
+  $("sElapsed").textContent = run ? fmt(t - run.start) : "0:00";
+  const fresh = live.fixes.length && t - live.fixes[live.fixes.length - 1].t < 3;
+  $("eta").innerHTML = fresh && live.eta !== null ? fmt(live.eta) : "--:--";
+  $("etaNote").textContent = !run ? "Start a run to record predictions." : fresh ? `k = ${$("kInput").value} · updates every fix` : "Waiting for a lock on the planet…";
+  $("sSpeed").textContent = fresh ? live.speed.toFixed(1) + " cm/s" : "–";
+  $("sHeading").textContent = fresh && live.heading !== null ? Math.round((90 - live.heading + 360) % 360) + "°" : "–";
+  $("sCell").textContent = fresh ? cellName(live.cell) : "–";
+  $("sPath").textContent = fresh && live.path !== null ? Math.round(live.path) + " cm" : "–";
+  $("sRaw").textContent = fresh && live.etaRaw !== null ? fmt(live.etaRaw) : "–";
+  $("sAngle").textContent = live.raw ? live.raw.angle + "°" : "–";
+  $("sDist").textContent = live.raw ? live.raw.cm + " cm" : "–";
+}
+
+function logEvent(msg, kind) {
+  const el = document.createElement("div");
+  el.className = "ev-" + kind;
+  el.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  $("events").prepend(el);
+  while ($("events").children.length > 200) $("events").lastChild.remove();
+}
+
+// ---------------- click the map = aim hint ----------------
+cv.addEventListener("click", e => {
+  if (!view || !maze) return;
+  const r = cv.getBoundingClientRect();
+  const px = (e.clientX - r.left) * cv.width / r.width, py = (e.clientY - r.top) * cv.height / r.height;
+  const x = view.xmin + (px - view.ox) / view.sc, y = view.ymin + (view.H - view.oy - py) / view.sc;
+  if (y <= 0) return;
+  let a = Math.atan2(y, x) * 180 / Math.PI;
+  if (settings.mirror) a = 180 - a;
+  a = Math.round(a);
+  aimMark = { x, y, t: now() };
+  sendCmd("g" + a + "\n");
+  logEvent(`Aim hint: ${cellName(cellAt(x, y))} (servo ${a}°)`, "sys");
+});
+
+// ---------------- wiring up buttons ----------------
+$("btnConnect").onclick = connect;
+$("btnSim").onclick = startSim;
+$("btnScan").onclick = () => sendCmd("c");
+$("btnMute").onclick = () => { sendCmd("m"); $("btnMute").textContent = $("btnMute").textContent === "Mute" ? "Unmute" : "Mute"; };
+$("btnRun").onclick = startRun;
+$("btnEscaped").onclick = () => run && finishRun(now() - run.start);
+$("btnStop").onclick = () => { if (run) { run = null; logEvent("Run aborted.", "sys"); } };
+$("btnFit").onclick = fitK;
+$("btnCSV").onclick = exportCSV;
+$("btnClearRuns").onclick = () => { if (confirmClear()) { runs = []; save("hex.runs", runs); renderRuns(); } };
+$("btnApply").onclick = applyMaze;
+$("kInput").onchange = () => { settings.k = +$("kInput").value; save("hex.settings", settings); };
+function confirmClear() { const b = $("btnClearRuns"); if (b.dataset.armed) { delete b.dataset.armed; b.textContent = "Clear runs"; return true; }
+  b.dataset.armed = 1; b.textContent = "Click again to clear"; setTimeout(() => { delete b.dataset.armed; b.textContent = "Clear runs"; }, 3000); return false; }
+
+maze = parseMaze(settings.maze);
+renderRuns();
+draw();
+logEvent("Mission Control ready. Connect the telescope, or press Simulate to test.", "sys");
+</script>
+</body>
+</html>
