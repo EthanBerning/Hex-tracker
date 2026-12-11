@@ -4,7 +4,7 @@ An Arduino "telescope" that follows a Hexbug through a maze, with a live Mission
 IPI 241 Final Project, Option 1: Object Tracker. Ethan Berning.
 
 **Files**
-- `HexTracker/HexTracker.ino`: the Arduino code
+- `HexTracker.ino`: the Arduino code
 - `index.html`: the Mission Control website
 - `README.md`: this guide
 
@@ -52,7 +52,7 @@ If the LED shows the wrong colors, the green and blue legs are swapped. Swap tho
 
 ## 3. Upload the code
 
-1. Open `HexTracker/HexTracker.ino` in the Arduino IDE.
+1. Open `HexTracker.ino` in the Arduino IDE.
 2. **Tools → Board → Arduino Uno**. **Tools → Port →** the one that says `usbserial` or `usbmodem`.
    - If no port shows up, the board probably has a CH340 USB chip that needs a driver. Search "CH340 driver Mac".
 3. Click **Upload** (the → arrow).
